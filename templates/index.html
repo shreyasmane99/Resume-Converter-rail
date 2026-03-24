@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Resume Converter — Elliot Systems</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f0f4f8;
+      min-height: 100vh;
+      color: #1a202c;
+    }
+
+    /* ── Top bar ── */
+    .topbar {
+      background: #0f172a;
+      color: #fff;
+      padding: 16px 32px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .topbar-logo { font-weight: 700; font-size: 1rem; letter-spacing: .3px; }
+    .topbar-pipe { color: rgba(255,255,255,.25); margin: 0 4px; }
+    .topbar-name { color: rgba(255,255,255,.6); font-size: .9rem; }
+
+    /* ── Page wrapper ── */
+    .page {
+      max-width: 680px;
+      margin: 52px auto;
+      padding: 0 20px 80px;
+    }
+
+    .heading {
+      font-size: 1.8rem;
+      font-weight: 800;
+      margin-bottom: 8px;
+    }
+    .subheading {
+      color: #64748b;
+      font-size: .95rem;
+      line-height: 1.6;
+      margin-bottom: 36px;
+    }
+
+    /* ── Upload box ── */
+    .upload-box {
+      background: #fff;
+      border: 2px dashed #cbd5e1;
+      border-radius: 16px;
+      padding: 52px 24px;
+      text-align: center;
+      cursor: pointer;
+      position: relative;
+      transition: border-color .2s, background .2s;
+    }
+    .upload-box:hover        { border-color: #3b82f6; background: #f8fbff; }
+    .upload-box.drag-active  { border-color: #3b82f6; background: #eff6ff; }
+
+    .upload-box input[type="file"] {
+      position: absolute; inset: 0;
+      opacity: 0; cursor: pointer;
+      width: 100%; height: 100%;
+    }
+
+    .upload-icon   { font-size: 3rem; display: block; margin-bottom: 14px; }
+    .upload-title  { font-size: 1.05rem; font-weight: 700; margin-bottom: 6px; }
+    .upload-hint   { color: #94a3b8; font-size: .85rem; }
+
+    .format-badges {
+      margin-top: 16px;
+      display: flex; gap: 8px; justify-content: center;
+    }
+    .format-badges span {
+      background: #f1f5f9;
+      border: 1px solid #e2e8f0;
+      color: #64748b;
+      font-size: .72rem;
+      font-weight: 700;
+      letter-spacing: .5px;
+      padding: 3px 10px;
+      border-radius: 6px;
+    }
+
+    /* ── Selected file chips ── */
+    .file-chips {
+      margin-top: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .chip {
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .chip-icon { font-size: 1.2rem; flex-shrink: 0; }
+    .chip-name { flex: 1; font-size: .88rem; font-weight: 500; word-break: break-all; }
+    .chip-size { font-size: .75rem; color: #94a3b8; white-space: nowrap; }
+    .chip-del  {
+      background: none; border: none; cursor: pointer;
+      color: #94a3b8; font-size: .95rem;
+      width: 26px; height: 26px; border-radius: 6px;
+      display: flex; align-items: center; justify-content: center;
+      transition: background .15s, color .15s;
+    }
+    .chip-del:hover { background: #fee2e2; color: #dc2626; }
+
+    /* ── Start button ── */
+    .start-btn {
+      margin-top: 20px;
+      width: 100%;
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      border-radius: 12px;
+      padding: 15px;
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      transition: background .2s;
+    }
+    .start-btn:hover:not(:disabled) { background: #1d4ed8; }
+    .start-btn:disabled { background: #94a3b8; cursor: not-allowed; }
+
+    .spinner {
+      width: 18px; height: 18px;
+      border: 2.5px solid rgba(255,255,255,.3);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin .7s linear infinite;
+      display: none;
+    }
+    .start-btn.busy .spinner { display: block; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Results ── */
+    .results {
+      margin-top: 40px;
+      display: none;
+    }
+    .results-title {
+      font-size: 1rem;
+      font-weight: 700;
+      margin-bottom: 14px;
+      color: #334155;
+    }
+
+    .result-card {
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      margin-bottom: 10px;
+      overflow: hidden;
+    }
+
+    .rc-body {
+      padding: 16px 18px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .rc-icon  { font-size: 1.6rem; flex-shrink: 0; }
+    .rc-info  { flex: 1; min-width: 0; }
+    .rc-name  { font-size: .9rem; font-weight: 700; margin-bottom: 3px; word-break: break-all; }
+    .rc-candidate { font-size: .78rem; color: #64748b; margin-bottom: 4px; }
+    .rc-status { font-size: .82rem; color: #64748b; }
+
+    .rc-dl {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #16a34a;
+      color: #fff;
+      text-decoration: none;
+      font-size: .82rem;
+      font-weight: 700;
+      padding: 7px 16px;
+      border-radius: 8px;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: background .15s;
+    }
+    .rc-dl:hover { background: #15803d; }
+
+    .rc-dl-pdf {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #dc2626;
+      color: #fff;
+      text-decoration: none;
+      font-size: .82rem;
+      font-weight: 700;
+      padding: 7px 16px;
+      border-radius: 8px;
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: background .15s;
+    }
+    .rc-dl-pdf:hover { background: #b91c1c; }
+
+    .rc-dl-group {
+      display: flex;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    /* Progress bar */
+    .rc-bar { height: 3px; background: #f1f5f9; }
+    .rc-bar-fill {
+      height: 100%;
+      background: #3b82f6;
+      transition: width .5s ease;
+    }
+    .rc-done  .rc-bar-fill { background: #16a34a; }
+    .rc-error .rc-bar-fill { background: #dc2626; }
+
+    /* Status colours */
+    .rc-done  .rc-status { color: #16a34a; font-weight: 600; }
+    .rc-error .rc-status { color: #dc2626; font-weight: 600; }
+
+    /* ── Convert more ── */
+    .convert-more {
+      margin-top: 20px;
+      background: none;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 9px 20px;
+      font-size: .85rem;
+      color: #64748b;
+      cursor: pointer;
+      transition: border-color .15s, color .15s;
+    }
+    .convert-more:hover { border-color: #3b82f6; color: #2563eb; }
+  </style>
+</head>
+<body>
+
+<div class="topbar">
+  <span class="topbar-logo">Elliot Systems</span>
+  <span class="topbar-pipe">|</span>
+  <span class="topbar-name">Resume Converter</span>
+</div>
+
+<div class="page">
+  <h1 class="heading">Convert Resumes</h1>
+  <p class="subheading">Upload one or more candidate resumes. Click <strong>Start Processing</strong> and the system will reformat them to the Elliot Systems template. Download when ready.</p>
+
+  <!-- Upload area -->
+  <div id="upload-section">
+    <div class="upload-box" id="drop-zone">
+      <input type="file" id="file-input" multiple accept=".pdf,.docx" />
+      <span class="upload-icon">📂</span>
+      <div class="upload-title">Click to select resumes &nbsp;or&nbsp; drag and drop here</div>
+      <div class="upload-hint">You can select multiple files at once</div>
+      <div class="format-badges"><span>PDF</span><span>DOCX</span></div>
+    </div>
+
+    <div class="file-chips" id="file-chips"></div>
+
+    <button class="start-btn" id="start-btn" disabled onclick="startProcessing()">
+      <div class="spinner"></div>
+      <span id="start-label">Start Processing</span>
+    </button>
+  </div>
+
+  <!-- Results -->
+  <div class="results" id="results">
+    <div class="results-title" id="results-title">Processing resumes…</div>
+    <div id="cards"></div>
+    <button class="convert-more" id="more-btn" style="display:none" onclick="reset()">↩ Convert more resumes</button>
+  </div>
+</div>
+
+<script>
+  let files = [];
+  let jobs  = [];
+  let timer = null;
+
+  const dropZone  = document.getElementById('drop-zone');
+  const fileInput = document.getElementById('file-input');
+  const chipsEl   = document.getElementById('file-chips');
+  const startBtn  = document.getElementById('start-btn');
+  const startLbl  = document.getElementById('start-label');
+
+  // Drag & drop
+  dropZone.addEventListener('dragover',  e => { e.preventDefault(); dropZone.classList.add('drag-active'); });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-active'));
+  dropZone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropZone.classList.remove('drag-active');
+    add([...e.dataTransfer.files]);
+  });
+  fileInput.addEventListener('change', () => { add([...fileInput.files]); fileInput.value = ''; });
+
+  function add(list) {
+    for (const f of list) {
+      const ext = f.name.split('.').pop().toLowerCase();
+      if (!['pdf','docx'].includes(ext)) continue;
+      if (files.find(x => x.name === f.name && x.size === f.size)) continue;
+      files.push(f);
+    }
+    renderChips();
+  }
+
+  function remove(i) { files.splice(i, 1); renderChips(); }
+
+  function renderChips() {
+    chipsEl.innerHTML = '';
+    files.forEach((f, i) => {
+      const ext  = f.name.split('.').pop().toLowerCase();
+      const icon = ext === 'pdf' ? '📄' : '📝';
+      const size = f.size < 1024*1024 ? (f.size/1024).toFixed(1)+' KB' : (f.size/1024/1024).toFixed(1)+' MB';
+      chipsEl.innerHTML += `
+        <div class="chip">
+          <span class="chip-icon">${icon}</span>
+          <span class="chip-name">${esc(f.name)}</span>
+          <span class="chip-size">${size}</span>
+          <button class="chip-del" onclick="remove(${i})" title="Remove">✕</button>
+        </div>`;
+    });
+    startBtn.disabled = files.length === 0;
+  }
+
+  async function startProcessing() {
+    if (!files.length) return;
+    startBtn.disabled = true;
+    startBtn.classList.add('busy');
+    startLbl.textContent = 'Uploading…';
+
+    const fd = new FormData();
+    files.forEach(f => fd.append('resumes', f));
+
+    let data;
+    try {
+      const r = await fetch('/upload', { method: 'POST', body: fd });
+      data = await r.json();
+      if (!r.ok) throw new Error(data.error || 'Upload failed');
+    } catch(e) {
+      alert('Error: ' + e.message);
+      startBtn.disabled = false;
+      startBtn.classList.remove('busy');
+      startLbl.textContent = 'Start Processing';
+      return;
+    }
+
+    jobs = data.jobs;
+    document.getElementById('upload-section').style.display = 'none';
+    const resultsEl = document.getElementById('results');
+    resultsEl.style.display = 'block';
+    renderCards();
+    poll();
+    timer = setInterval(poll, 2500);
+  }
+
+  const PROGRESS = { queued:5, parsing:30, extracting:65, generating:88, done:100, error:100 };
+  const STATUS_TEXT = { queued:'Waiting…', parsing:'Reading file…', extracting:'Extracting data with AI…', generating:'Building formatted resume…', done:'Done', error:'Failed' };
+
+  function renderCards() {
+    const el = document.getElementById('cards');
+    el.innerHTML = '';
+    jobs.forEach(j => {
+      const div = document.createElement('div');
+      div.className = 'result-card';
+      div.id = 'card-' + j.job_id;
+      div.innerHTML = cardHTML(j.job_id, j.filename, 'queued', 'Waiting…', null, false);
+      el.appendChild(div);
+    });
+  }
+
+  function cardHTML(id, filename, status, statusText, candidate, pdfAvailable) {
+    const icons = { queued:'🕐', parsing:'🔍', extracting:'🤖', generating:'⚙️', done:'✅', error:'❌' };
+    const pct   = PROGRESS[status] || 0;
+    const icon  = icons[status] || '🕐';
+    const candidateRow = candidate ? `<div class="rc-candidate">👤 ${esc(candidate)}</div>` : '';
+    let dlBtns = '';
+    if (status === 'done') {
+      const pdfBtn = pdfAvailable
+        ? `<a class="rc-dl-pdf" href="/download/${id}/pdf" download>⬇ PDF</a>` : '';
+      dlBtns = `<div class="rc-dl-group">
+        <a class="rc-dl" href="/download/${id}" download>⬇ DOCX</a>
+        ${pdfBtn}
+      </div>`;
+    }
+    return `
+      <div class="rc-body">
+        <div class="rc-icon">${icon}</div>
+        <div class="rc-info">
+          <div class="rc-name">${esc(filename)}</div>
+          ${candidateRow}
+          <div class="rc-status">${esc(statusText)}</div>
+        </div>
+        ${dlBtns}
+      </div>
+      <div class="rc-bar"><div class="rc-bar-fill" style="width:${pct}%"></div></div>`;
+  }
+
+  async function poll() {
+    const pending = jobs.filter(j => {
+      const c = document.getElementById('card-' + j.job_id);
+      return c && !c.classList.contains('rc-done') && !c.classList.contains('rc-error');
+    });
+
+    if (!pending.length) {
+      clearInterval(timer);
+      const allDone = jobs.every(j => {
+        const c = document.getElementById('card-' + j.job_id);
+        return c && c.classList.contains('rc-done');
+      });
+      document.getElementById('results-title').textContent = allDone
+        ? '✅ All resumes converted — download below'
+        : 'Processing complete';
+      document.getElementById('more-btn').style.display = '';
+      return;
+    }
+
+    await Promise.all(pending.map(async j => {
+      try {
+        const r = await fetch('/status/' + j.job_id);
+        if (!r.ok) return;
+        const d = await r.json();
+        const card = document.getElementById('card-' + j.job_id);
+        if (!card) return;
+        card.className = 'result-card rc-' + d.status;
+        card.innerHTML = cardHTML(d.job_id, d.filename, d.status,
+          STATUS_TEXT[d.status] || d.message, d.candidate_name, d.pdf_available);
+      } catch {}
+    }));
+  }
+
+  function reset() {
+    clearInterval(timer);
+    files = []; jobs = [];
+    chipsEl.innerHTML = '';
+    document.getElementById('cards').innerHTML = '';
+    document.getElementById('results').style.display = 'none';
+    document.getElementById('more-btn').style.display = 'none';
+    document.getElementById('results-title').textContent = 'Processing resumes…';
+    document.getElementById('upload-section').style.display = '';
+    startBtn.disabled = true;
+    startBtn.classList.remove('busy');
+    startLbl.textContent = 'Start Processing';
+  }
+
+  function esc(s) {
+    if (!s) return '';
+    return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+</script>
+</body>
+</html>
