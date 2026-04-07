@@ -1,9 +1,10 @@
 """
 DOCX generator — Elliot Systems LLC template.
-v3: Dynamically renders extra sections. Skips truly empty template sections.
+v4: 10.5pt body, strict black, technologies overflow fix, education bar, header 10pt, sanitization.
 """
 
 import os
+import re
 from docx import Document
 from docx.shared import Pt, Inches, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -16,6 +17,13 @@ from models.resume_schema import ResumeData
 BLACK = RGBColor(0x00, 0x00, 0x00)
 DARK_GRAY = RGBColor(0x33, 0x33, 0x33)
 MID_GRAY = RGBColor(0x58, 0x58, 0x58)
+
+
+def _clean_text(text: str) -> str:
+    """Strip leading/trailing whitespace and collapse multiple internal spaces."""
+    if not text:
+        return ""
+    return re.sub(r" {2,}", " ", text.strip())
 
 
 def _set_cell_border(cell, **kwargs):
@@ -37,6 +45,19 @@ def _remove_all_borders(cell):
     _set_cell_border(cell, top=no, bottom=no, start=no, end=no)
 
 
+def _clear_cell_margins(cell):
+    """Zero out table cell padding so text aligns with the document left margin."""
+    tc = cell._tc
+    tcPr = tc.get_or_add_tcPr()
+    tcMar = OxmlElement("w:tcMar")
+    for side in ("top", "left", "bottom", "right"):
+        node = OxmlElement(f"w:{side}")
+        node.set(qn("w:w"), "0")
+        node.set(qn("w:type"), "dxa")
+        tcMar.append(node)
+    tcPr.append(tcMar)
+
+
 def _set_cell_shading(cell, color_hex: str):
     shading = OxmlElement("w:shd")
     shading.set(qn("w:fill"), color_hex)
@@ -52,7 +73,7 @@ def _set_paragraph_spacing(para, before=0, after=0, line=None):
         pf.line_spacing = Pt(line)
 
 
-def _add_run(para, text, bold=False, italic=False, size=10, color=BLACK, font_name="Arial"):
+def _add_run(para, text, bold=False, italic=False, size=10.5, color=BLACK, font_name="Arial"):
     run = para.add_run(text)
     run.bold = bold
     run.italic = italic
@@ -75,7 +96,10 @@ def _add_section_header(doc, title: str):
     cell_para.text = ""
     _set_paragraph_spacing(cell_para, before=0, after=0, line=3)
     tbl = bar_table._tbl
-    tblPr = tbl.tblPr if tbl.tblPr is not None else OxmlElement("w:tblPr")
+    tblPr = tbl.find(qn("w:tblPr"))
+    if tblPr is None:
+        tblPr = OxmlElement("w:tblPr")
+        tbl.insert(0, tblPr)
     tblW = OxmlElement("w:tblW")
     tblW.set(qn("w:w"), "5000")
     tblW.set(qn("w:type"), "pct")
@@ -83,12 +107,35 @@ def _add_section_header(doc, title: str):
     return para
 
 
+def _add_section_bar(doc) -> None:
+    """Standalone closing black bar — same width as section header bars."""
+    bar = doc.add_table(rows=1, cols=1)
+    bar.alignment = WD_TABLE_ALIGNMENT.CENTER
+    cell = bar.cell(0, 0)
+    _set_cell_shading(cell, "000000")
+    p = cell.paragraphs[0]
+    p.text = ""
+    _set_paragraph_spacing(p, before=4, after=0, line=3)
+    bar_tbl = bar._tbl
+    tblPr = bar_tbl.find(qn("w:tblPr"))
+    if tblPr is None:
+        tblPr = OxmlElement("w:tblPr")
+        bar_tbl.insert(0, tblPr)
+    tblW = OxmlElement("w:tblW")
+    tblW.set(qn("w:w"), "5000")
+    tblW.set(qn("w:type"), "pct")
+    tblPr.append(tblW)
+
+
 def _add_bullet(doc, text: str):
+    cleaned = _clean_text(text)
+    if not cleaned:
+        return None
     bp = doc.add_paragraph()
     bp.style = doc.styles["List Bullet"]
     bp.clear()
     _set_paragraph_spacing(bp, before=1, after=1)
-    _add_run(bp, text.strip(), size=10, color=DARK_GRAY)
+    _add_run(bp, cleaned, size=10.5, color=BLACK)
     return bp
 
 
@@ -107,8 +154,11 @@ def _make_full_width_table(doc, rows, cols):
     """Create a table that spans the full page width."""
     table = doc.add_table(rows=rows, cols=cols)
     table.alignment = WD_TABLE_ALIGNMENT.CENTER
-    tbl = table._tbl
-    tblPr = tbl.tblPr if tbl.tblPr is not None else OxmlElement("w:tblPr")
+    tbl_el = table._tbl
+    tblPr = tbl_el.find(qn("w:tblPr"))
+    if tblPr is None:
+        tblPr = OxmlElement("w:tblPr")
+        tbl_el.insert(0, tblPr)
     tblW = OxmlElement("w:tblW")
     tblW.set(qn("w:w"), "5000")
     tblW.set(qn("w:type"), "pct")
@@ -127,7 +177,7 @@ def generate_resume(data: ResumeData, output_path: str, logo_path: str = None):
 
     style = doc.styles["Normal"]
     style.font.name = "Arial"
-    style.font.size = Pt(10)
+    style.font.size = Pt(10.5)
     style.paragraph_format.space_before = Pt(0)
     style.paragraph_format.space_after = Pt(0)
 
@@ -135,7 +185,7 @@ def generate_resume(data: ResumeData, output_path: str, logo_path: str = None):
     # COMPANY HEADER (repeats on every page)
     # ══════════════════════════════════════════
     for section in doc.sections:
-        section.header_distance = Inches(0.3)
+        section.header_distance = Inches(0.45)
         hdr = section.header
         hdr.is_linked_to_previous = False
 
@@ -145,21 +195,21 @@ def generate_resume(data: ResumeData, output_path: str, logo_path: str = None):
         header_table.autofit = True
 
         c0 = header_table.cell(0, 0)
-        _add_run(c0.paragraphs[0], "Elliot Systems LLC.", bold=True, size=9)
+        _add_run(c0.paragraphs[0], "Elliot Systems LLC.", bold=True, size=10)
 
         c1 = header_table.cell(0, 1)
         c1p = c1.paragraphs[0]
-        _add_run(c1p, "Registered Office", bold=True, size=8)
+        _add_run(c1p, "Registered Office", bold=True, size=10)
         c1p.add_run("\n")
-        _add_run(c1p, "15500 Voss Road, Suite 401,", size=8, color=DARK_GRAY)
+        _add_run(c1p, "15500 Voss Road, Suite 401,", size=10, color=DARK_GRAY)
         c1p.add_run("\n")
-        _add_run(c1p, "Sugar Land, TX, USA 77498", size=8, color=DARK_GRAY)
+        _add_run(c1p, "Sugar Land, TX, USA 77498", size=10, color=DARK_GRAY)
 
         c2 = header_table.cell(0, 2)
         c2p = c2.paragraphs[0]
-        _add_run(c2p, "T: +1 832-748-1850", bold=True, size=8)
+        _add_run(c2p, "T: +1 832-748-1850", bold=True, size=10)
         c2p.add_run("\n")
-        _add_run(c2p, "www.elliotsystems.com", size=8, color=RGBColor(0x05, 0x63, 0xC1))
+        _add_run(c2p, "www.elliotsystems.com", size=10, color=RGBColor(0x05, 0x63, 0xC1))
 
         c3 = header_table.cell(0, 3)
         c3p = c3.paragraphs[0]
@@ -192,13 +242,13 @@ def generate_resume(data: ResumeData, output_path: str, logo_path: str = None):
         title_para = doc.add_paragraph()
         title_para.alignment = WD_ALIGN_PARAGRAPH.CENTER
         _set_paragraph_spacing(title_para, before=0, after=1)
-        _add_run(title_para, data.title_role, size=10, color=MID_GRAY)
+        _add_run(title_para, data.title_role, size=10.5, color=BLACK)
 
     if not _is_empty(data.city_country):
         loc_para = doc.add_paragraph()
         loc_para.alignment = WD_ALIGN_PARAGRAPH.CENTER
         _set_paragraph_spacing(loc_para, before=0, after=4)
-        _add_run(loc_para, data.city_country, size=10, color=MID_GRAY)
+        _add_run(loc_para, data.city_country, size=10.5, color=BLACK)
 
     # ══════════════════════════════════════════
     # SUMMARY (skip if empty)
@@ -207,7 +257,7 @@ def generate_resume(data: ResumeData, output_path: str, logo_path: str = None):
         _add_section_header(doc, "Summary")
         sp = doc.add_paragraph()
         _set_paragraph_spacing(sp, before=4, after=4)
-        _add_run(sp, data.summary.strip(), size=10, color=DARK_GRAY)
+        _add_run(sp, _clean_text(data.summary), size=10.5, color=BLACK)
 
     # ══════════════════════════════════════════
     # PROFESSIONAL EXPERIENCE (skip if empty)
@@ -221,18 +271,20 @@ def generate_resume(data: ResumeData, output_path: str, logo_path: str = None):
             _set_paragraph_spacing(emp_para, before=8 if i > 0 else 4, after=2)
             employer_text = exp.employer if exp.employer else "Employer"
             client_text = exp.client if exp.client else "N/A"
-            _add_run(emp_para, f"{employer_text} | Client: {client_text}", bold=True, size=10)
+            _add_run(emp_para, f"{employer_text} | Client: {client_text}", bold=True, size=10.5)
 
             # Title + Dates
             date_table = _make_full_width_table(doc, 1, 2)
             left_cell = date_table.cell(0, 0)
             _remove_all_borders(left_cell)
+            _clear_cell_margins(left_cell)
             left_para = left_cell.paragraphs[0]
             _set_paragraph_spacing(left_para, before=0, after=0)
-            _add_run(left_para, exp.title if exp.title else "Job Title", bold=True, size=10, color=MID_GRAY)
+            _add_run(left_para, exp.title if exp.title else "Job Title", bold=True, size=10.5, color=BLACK)
 
             right_cell = date_table.cell(0, 1)
             _remove_all_borders(right_cell)
+            _clear_cell_margins(right_cell)
             right_para = right_cell.paragraphs[0]
             right_para.alignment = WD_ALIGN_PARAGRAPH.RIGHT
             _set_paragraph_spacing(right_para, before=0, after=0)
@@ -241,18 +293,22 @@ def generate_resume(data: ResumeData, output_path: str, logo_path: str = None):
                 date_str = f"{exp.start_date} - {exp.end_date}"
             elif exp.end_date:
                 date_str = exp.end_date
-            _add_run(right_para, date_str, size=10, color=MID_GRAY)
+            _add_run(right_para, date_str, size=10.5, color=BLACK)
 
             # Bullets
             for bullet in exp.bullets:
-                if bullet.strip():
-                    _add_bullet(doc, bullet.strip())
+                _add_bullet(doc, bullet)
 
-            # TECHNOLOGIES
-            tech_para = doc.add_paragraph()
+            # TECHNOLOGIES — wrapped in full-width single-cell table to prevent overflow
+            tech_table = _make_full_width_table(doc, rows=1, cols=1)
+            tech_cell = tech_table.cell(0, 0)
+            _remove_all_borders(tech_cell)
+            _clear_cell_margins(tech_cell)
+            tech_para = tech_cell.paragraphs[0]
             _set_paragraph_spacing(tech_para, before=3, after=2)
-            _add_run(tech_para, "TECHNOLOGIES: ", bold=True, size=9)
-            _add_run(tech_para, exp.technologies if exp.technologies else "N/A", bold=True, size=9)
+            tech_text = _clean_text(exp.technologies) if exp.technologies else "N/A"
+            _add_run(tech_para, "TECHNOLOGIES: ", bold=True, size=10.5, color=BLACK)
+            _add_run(tech_para, tech_text, bold=True, size=10.5, color=BLACK)
 
     # ══════════════════════════════════════════
     # EDUCATION (skip if empty)
@@ -265,12 +321,14 @@ def generate_resume(data: ResumeData, output_path: str, logo_path: str = None):
 
             left_cell = edu_table.cell(0, 0)
             _remove_all_borders(left_cell)
+            _clear_cell_margins(left_cell)
             left_para = left_cell.paragraphs[0]
             _set_paragraph_spacing(left_para, before=4 if i > 0 else 2, after=0)
-            _add_run(left_para, edu.institution if edu.institution else "N/A", size=10)
+            _add_run(left_para, edu.institution if edu.institution else "N/A", size=10.5)
 
             right_cell = edu_table.cell(0, 1)
             _remove_all_borders(right_cell)
+            _clear_cell_margins(right_cell)
             right_para = right_cell.paragraphs[0]
             right_para.alignment = WD_ALIGN_PARAGRAPH.RIGHT
             _set_paragraph_spacing(right_para, before=4 if i > 0 else 2, after=0)
@@ -279,11 +337,12 @@ def generate_resume(data: ResumeData, output_path: str, logo_path: str = None):
                 date_str = f"{edu.start_date} - {edu.end_date}"
             elif edu.end_date:
                 date_str = edu.end_date
-            _add_run(right_para, date_str, size=10, color=MID_GRAY)
+            _add_run(right_para, date_str, size=10.5, color=BLACK)
 
             major_para = doc.add_paragraph()
             _set_paragraph_spacing(major_para, before=1, after=3)
-            _add_run(major_para, f"Major: {edu.major if edu.major else 'N/A'}", size=10, color=DARK_GRAY)
+            _add_run(major_para, _clean_text(f"Major: {edu.major if edu.major else 'N/A'}"),
+                     size=10.5, color=BLACK)
 
     # ══════════════════════════════════════════
     # SKILLS AND CERTIFICATIONS (skip if empty)
@@ -291,8 +350,7 @@ def generate_resume(data: ResumeData, output_path: str, logo_path: str = None):
     if not _is_empty(data.skills_and_certifications):
         _add_section_header(doc, "Skills and Certifications")
         for skill in data.skills_and_certifications:
-            if skill.strip():
-                _add_bullet(doc, skill.strip())
+            _add_bullet(doc, skill)
 
     # ══════════════════════════════════════════
     # EXTRA SECTIONS — captured by AI but NOT added to output.

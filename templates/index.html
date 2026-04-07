@@ -162,8 +162,8 @@
       border: 1px solid #e2e8f0;
       border-radius: 12px;
       margin-bottom: 10px;
-      overflow: hidden;
     }
+
 
     .rc-body {
       padding: 16px 18px;
@@ -177,48 +177,40 @@
     .rc-candidate { font-size: .78rem; color: #64748b; margin-bottom: 4px; }
     .rc-status { font-size: .82rem; color: #64748b; }
 
-    .rc-dl {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      background: #16a34a;
-      color: #fff;
-      text-decoration: none;
-      font-size: .82rem;
-      font-weight: 700;
-      padding: 7px 16px;
-      border-radius: 8px;
-      white-space: nowrap;
-      flex-shrink: 0;
-      transition: background .15s;
+    /* ── Download dropdown ── */
+    .dl-wrap { position: relative; flex-shrink: 0; }
+    .dl-btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: #2563eb; color: #fff; border: none;
+      font-size: .82rem; font-weight: 700; padding: 7px 14px;
+      border-radius: 8px; white-space: nowrap; cursor: pointer;
+      transition: background .15s; user-select: none;
     }
-    .rc-dl:hover { background: #15803d; }
-
-    .rc-dl-pdf {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      background: #dc2626;
-      color: #fff;
-      text-decoration: none;
-      font-size: .82rem;
-      font-weight: 700;
-      padding: 7px 16px;
-      border-radius: 8px;
-      white-space: nowrap;
-      flex-shrink: 0;
-      transition: background .15s;
+    .dl-btn:hover { background: #1d4ed8; }
+    .dl-caret { font-size: .65rem; margin-left: 2px; }
+    .dl-menu {
+      display: none; position: absolute; top: calc(100% + 4px); right: 0;
+      background: #fff; border: 1px solid #e2e8f0; border-radius: 10px;
+      box-shadow: 0 8px 24px rgba(0,0,0,.10); min-width: 230px;
+      z-index: 100; overflow: hidden;
     }
-    .rc-dl-pdf:hover { background: #b91c1c; }
-
-    .rc-dl-group {
-      display: flex;
-      gap: 6px;
-      flex-shrink: 0;
+    .dl-menu.open { display: block; }
+    .dl-menu a {
+      display: flex; align-items: center; gap: 10px;
+      padding: 11px 16px; font-size: .82rem; font-weight: 600;
+      color: #1e293b; text-decoration: none; transition: background .12s;
     }
+    .dl-menu a:hover { background: #f1f5f9; }
+    .dl-badge {
+      font-size: .68rem; font-weight: 700; padding: 2px 7px;
+      border-radius: 5px; margin-left: auto; white-space: nowrap;
+    }
+    .dl-badge-pdf  { background: #fee2e2; color: #dc2626; }
+    .dl-badge-word { background: #dcfce7; color: #16a34a; }
+    .dl-badge-gdoc { background: #e0f2fe; color: #0369a1; }
 
     /* Progress bar */
-    .rc-bar { height: 3px; background: #f1f5f9; }
+    .rc-bar { height: 3px; background: #f1f5f9; border-radius: 0 0 12px 12px; overflow: hidden; }
     .rc-bar-fill {
       height: 100%;
       background: #3b82f6;
@@ -375,24 +367,31 @@
       const div = document.createElement('div');
       div.className = 'result-card';
       div.id = 'card-' + j.job_id;
-      div.innerHTML = cardHTML(j.job_id, j.filename, 'queued', 'Waiting…', null, false);
+      div.innerHTML = cardHTML(j.job_id, j.filename, 'queued', 'Waiting…', null, false, false);
       el.appendChild(div);
     });
   }
 
-  function cardHTML(id, filename, status, statusText, candidate, pdfAvailable) {
+  function cardHTML(id, filename, status, statusText, candidate, pdfAvailable, gdocsAvailable) {
     const icons = { queued:'🕐', parsing:'🔍', extracting:'🤖', generating:'⚙️', done:'✅', error:'❌' };
     const pct   = PROGRESS[status] || 0;
     const icon  = icons[status] || '🕐';
     const candidateRow = candidate ? `<div class="rc-candidate">👤 ${esc(candidate)}</div>` : '';
     let dlBtns = '';
     if (status === 'done') {
-      const pdfBtn = pdfAvailable
-        ? `<a class="rc-dl-pdf" href="/download/${id}/pdf" download>⬇ PDF</a>` : '';
-      dlBtns = `<div class="rc-dl-group">
-        <a class="rc-dl" href="/download/${id}" download>⬇ DOCX</a>
-        ${pdfBtn}
-      </div>`;
+      const pdfRow = pdfAvailable
+        ? `<a href="/download/${id}/pdf" download>📄 PDF (Standardized)<span class="dl-badge dl-badge-pdf">PDF</span></a>` : '';
+      const gdocsRow = gdocsAvailable
+        ? `<a href="/download/${id}/gdocs" download>📋 Google Doc Compatible (.docx)<span class="dl-badge dl-badge-gdoc">DOCX</span></a>` : '';
+      dlBtns = `
+        <div class="dl-wrap" id="dlwrap-${id}">
+          <button class="dl-btn" onclick="toggleDl('${id}')">⬇ Download <span class="dl-caret">▼</span></button>
+          <div class="dl-menu" id="dlmenu-${id}">
+            ${pdfRow}
+            <a href="/download/${id}" download>📝 Word (.docx) for MS Word<span class="dl-badge dl-badge-word">DOCX</span></a>
+            ${gdocsRow}
+          </div>
+        </div>`;
     }
     return `
       <div class="rc-body">
@@ -435,7 +434,7 @@
         if (!card) return;
         card.className = 'result-card rc-' + d.status;
         card.innerHTML = cardHTML(d.job_id, d.filename, d.status,
-          STATUS_TEXT[d.status] || d.message, d.candidate_name, d.pdf_available);
+          STATUS_TEXT[d.status] || d.message, d.candidate_name, d.pdf_available, d.gdocs_available);
       } catch {}
     }));
   }
@@ -458,6 +457,19 @@
     if (!s) return '';
     return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   }
+
+  function toggleDl(id) {
+    const menu = document.getElementById('dlmenu-' + id);
+    if (!menu) return;
+    const isOpen = menu.classList.contains('open');
+    document.querySelectorAll('.dl-menu.open').forEach(m => m.classList.remove('open'));
+    if (!isOpen) menu.classList.add('open');
+  }
+
+  document.addEventListener('click', function(e) {
+    if (!e.target.closest('.dl-wrap'))
+      document.querySelectorAll('.dl-menu.open').forEach(m => m.classList.remove('open'));
+  });
 </script>
 </body>
 </html>

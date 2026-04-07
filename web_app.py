@@ -23,6 +23,7 @@ from pipeline.parser import parse_file
 from pipeline.extractor import extract_resume_data
 from pipeline.generator import generate_resume
 from pipeline.pdf_generator import generate_resume_pdf
+from pipeline.gdocs_generator import generate_resume_gdocs
 from models.resume_schema import ResumeData
 
 import tempfile
@@ -168,6 +169,17 @@ def process_resume(job_id: str, input_path: str, original_filename: str):
         except Exception as e:
             log.warning(f"[{job_id}] PDF generation failed: {e}")
 
+        # Generate Google Docs DOCX (non-fatal if it fails)
+        gdocs_bytes = None
+        try:
+            tmp_gdocs = os.path.join(TEMP_DIR, f"{job_id}_gdocs.docx")
+            generate_resume_gdocs(resume_data, tmp_gdocs, logo_path=logo)
+            with open(tmp_gdocs, "rb") as f:
+                gdocs_bytes = f.read()
+            log.info(f"[{job_id}] GDocs DOCX generated successfully")
+        except Exception as e:
+            log.warning(f"[{job_id}] GDocs generation failed: {e}")
+
         # Gap detection + Slack
         extra, missing = detect_gaps(resume_data)
         send_slack_notification(resume_data, output_filename, extra, missing)
@@ -178,6 +190,7 @@ def process_resume(job_id: str, input_path: str, original_filename: str):
             message="Conversion complete!",
             output_bytes=output_bytes,
             pdf_bytes=pdf_bytes,
+            gdocs_bytes=gdocs_bytes,
             output_filename=output_filename,
             candidate_name=resume_data.candidate_name or base_name,
             extra_sections=extra,
@@ -231,6 +244,7 @@ def upload():
                 "message": "Queued for processing...",
                 "output_bytes": None,
                 "pdf_bytes": None,
+                "gdocs_bytes": None,
                 "output_filename": None,
                 "candidate_name": None,
                 "extra_sections": [],
@@ -267,6 +281,7 @@ def status(job_id: str):
         "extra_sections": job.get("extra_sections", []),
         "missing_sections": job.get("missing_sections", []),
         "pdf_available": job.get("pdf_bytes") is not None,
+        "gdocs_available": job.get("gdocs_bytes") is not None,
     })
 
 
@@ -300,6 +315,23 @@ def download_pdf(job_id: str):
         as_attachment=True,
         download_name=pdf_filename,
         mimetype="application/pdf",
+    )
+
+
+@app.route("/download/<job_id>/gdocs")
+def download_gdocs(job_id: str):
+    with jobs_lock:
+        job = jobs.get(job_id)
+
+    if not job or job["status"] != "done" or not job.get("gdocs_bytes"):
+        abort(404)
+
+    gdocs_filename = job["output_filename"].replace(".docx", "_gdocs.docx")
+    return send_file(
+        BytesIO(job["gdocs_bytes"]),
+        as_attachment=True,
+        download_name=gdocs_filename,
+        mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     )
 
 

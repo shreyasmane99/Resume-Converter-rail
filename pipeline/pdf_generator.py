@@ -4,6 +4,7 @@ Mirrors the DOCX generator layout using fpdf2.
 """
 
 import os
+import re
 from fpdf import FPDF
 from models.resume_schema import ResumeData
 
@@ -30,6 +31,8 @@ def _sanitize(text: str) -> str:
     }
     for old, new in replacements.items():
         text = text.replace(old, new)
+    # Collapse multiple spaces
+    text = re.sub(r" {2,}", " ", text)
     # Fallback: replace any remaining non-latin-1 characters
     return text.encode("latin-1", errors="replace").decode("latin-1")
 
@@ -135,7 +138,7 @@ def _section_header(pdf, title):
 
 def _bullet(pdf, text):
     pdf.set_font("Arial", "", 10)
-    pdf.set_text_color(0x33, 0x33, 0x33)
+    pdf.set_text_color(0, 0, 0)
     x = pdf.l_margin
     indent = 6
     pdf.set_x(x)
@@ -158,12 +161,12 @@ def generate_resume_pdf(data: ResumeData, output_path: str, logo_path: str = Non
 
     if not _is_empty(data.title_role):
         pdf.set_font("Arial", "", 10)
-        pdf.set_text_color(0x58, 0x58, 0x58)
+        pdf.set_text_color(0, 0, 0)
         pdf.cell(0, 5, _sanitize(data.title_role), ln=1, align="C")
 
     if not _is_empty(data.city_country):
         pdf.set_font("Arial", "", 10)
-        pdf.set_text_color(0x58, 0x58, 0x58)
+        pdf.set_text_color(0, 0, 0)
         pdf.cell(0, 5, _sanitize(data.city_country), ln=1, align="C")
 
     pdf.ln(2)
@@ -172,7 +175,7 @@ def generate_resume_pdf(data: ResumeData, output_path: str, logo_path: str = Non
     if not _is_empty(data.summary):
         _section_header(pdf, "Summary")
         pdf.set_font("Arial", "", 10)
-        pdf.set_text_color(0x33, 0x33, 0x33)
+        pdf.set_text_color(0, 0, 0)
         pdf.multi_cell(0, 5, _sanitize(data.summary.strip()))
         pdf.ln(2)
 
@@ -193,7 +196,7 @@ def generate_resume_pdf(data: ResumeData, output_path: str, logo_path: str = Non
 
             # Title + Dates on same line
             pdf.set_font("Arial", "B", 10)
-            pdf.set_text_color(0x58, 0x58, 0x58)
+            pdf.set_text_color(0, 0, 0)
             title_text = exp.title if exp.title else "Job Title"
             date_str = ""
             if exp.start_date and exp.end_date:
@@ -236,11 +239,10 @@ def generate_resume_pdf(data: ResumeData, output_path: str, logo_path: str = Non
 
             page_w = pdf.w - pdf.l_margin - pdf.r_margin
             pdf.cell(page_w / 2, 5, _sanitize(institution), ln=0)
-            pdf.set_text_color(0x58, 0x58, 0x58)
             pdf.cell(page_w / 2, 5, _sanitize(date_str), ln=1, align="R")
 
             pdf.set_font("Arial", "", 10)
-            pdf.set_text_color(0x33, 0x33, 0x33)
+            pdf.set_text_color(0, 0, 0)
             major = edu.major if edu.major else "N/A"
             pdf.cell(0, 5, _sanitize(f"Major: {major}"), ln=1)
 
